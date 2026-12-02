@@ -4,12 +4,11 @@ Run on the machine being measured, connected to the router by Wi-Fi.
 Usage: python counter_test.py [router_ip]      Self-test: python counter_test.py --selftest
 """
 import getpass
-import socket
 import sys
 import time
 import urllib.request
 
-from f670l import login, logout, make_client, wifi_clients
+from f670l import local_ip, login, logout, make_client, wifi_clients
 
 SIZE = 10_000_000
 URL = f"https://speed.cloudflare.com/__down?bytes={SIZE}"
@@ -73,9 +72,7 @@ def main():
         return selftest()
     router = sys.argv[1] if len(sys.argv) > 1 else "192.168.1.1"
     fetch = make_client(router)
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe_socket:
-        probe_socket.connect((router, 443))  # sends nothing; just picks the local address
-        own_ip = probe_socket.getsockname()[0]
+    own_ip = local_ip(router)
     print("This test downloads 10 MB from speed.cloudflare.com.")
     username = input("Router username [admin]: ").strip() or "admin"
     login(fetch, username, getpass.getpass("Router password (typing stays invisible): "))

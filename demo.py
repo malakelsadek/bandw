@@ -10,6 +10,16 @@ DEVICES = [  # host name, band, typical Mbps downloaded
 ]
 
 
+THIS_IP = "192.168.1.11"  # the "work-laptop" above
+
+
+def app_usage(start):
+    """Made up, so demo screenshots never show what is installed here."""
+    hours = max(1, (time.time() - start) / 3600)
+    return [{"name": name, "down": int(mb * hours * 1e6), "up": int(mb * hours * 8e4)}
+            for name, mb in (("browser", 90), ("video-call", 55), ("cloud-sync", 30), ("game-launcher", 12))]
+
+
 def mac(index):
     return f"02:00:00:00:00:{index:02x}"
 

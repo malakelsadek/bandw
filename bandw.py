@@ -9,13 +9,16 @@ import getpass
 import json
 import pathlib
 import sqlite3
+import subprocess
 import threading
 import time
+import urllib.parse
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import apps
 import demo
-from f670l import LoginError, instances, login, logout, make_client, read_data, wifi_clients
+from f670l import LoginError, instances, local_ip, login, logout, make_client, read_data, wifi_clients
 
 HERE = pathlib.Path(__file__).parent
 POLL, INFO_EVERY, MAX_BACKOFF = 10, 60, 900
@@ -23,6 +26,12 @@ POLL, INFO_EVERY, MAX_BACKOFF = 10, 60, 900
 
 def day_of(timestamp):
     return dt.date.fromtimestamp(timestamp)
+
+
+def range_start(span, now):
+    today = day_of(now)
+    first = {"today": today, "week": today - dt.timedelta(days=6), "month": today.replace(day=1)}[span]
+    return time.mktime(first.timetuple())
 
 
 def grown(new, old, elapsed):
@@ -105,10 +114,29 @@ class Store:
         with self.lock, self.db:
             self.db.execute("UPDATE devices SET alias = ? WHERE mac = ?", (alias.strip()[:40], mac))
 
+    def device(self, mac, span, now):
+        """One device: daily totals for 30 days, and the chosen range split by hour of day."""
+        today = day_of(now)
+        days = {today - dt.timedelta(days=n): [0, 0] for n in range(29, -1, -1)}
+        hours = [[0, 0] for _ in range(24)]
+        start = range_start(span, now)
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT hour, down, up FROM usage WHERE mac = ? AND hour >= ?",
+                (mac, min(start, time.mktime(min(days).timetuple())))).fetchall()
+        for row in rows:
+            targets = [days.get(day_of(row["hour"]))]
+            if row["hour"] >= start:
+                targets.append(hours[dt.datetime.fromtimestamp(row["hour"]).hour])
+            for target in filter(None, targets):
+                target[0] += row["down"]
+                target[1] += row["up"]
+        return {"days": [{"label": day.isoformat(), "down": v[0], "up": v[1]} for day, v in days.items()],
+                "hours": [{"label": f"{h:02d}:00", "down": v[0], "up": v[1]} for h, v in enumerate(hours)]}
+
     def summary(self, span, now):
         today = day_of(now)
-        first = {"today": today, "week": today - dt.timedelta(days=6), "month": today.replace(day=1)}[span]
-        start = time.mktime(first.timetuple())
+        start = range_start(span, now)
         days = {today - dt.timedelta(days=n): [0, 0] for n in range(29, -1, -1)}
         with self.lock:
             totals = {row["mac"]: row for row in self.db.execute(
@@ -178,7 +206,20 @@ def collect(store, connect, disconnect, fetch, stop):
             print(f"Logout failed: {error}")
 
 
-def make_server(store, port):
+def make_server(store, port, app_usage=apps.usage, own_ip=lambda: ""):
+    cache, cache_lock = {}, threading.Lock()
+
+    def app_report(span):
+        with cache_lock:  # one PowerShell at a time
+            expires, report = cache.get(span, (0, None))
+            if time.time() >= expires:
+                try:
+                    report = {"apps": app_usage(range_start(span, time.time()))}
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    report = {"error": str(error)}
+                cache[span] = time.time() + 60, report
+            return report
+
     class Handler(BaseHTTPRequestHandler):
         def reply(self, code, body=b"", kind="application/json"):
             self.send_response(code)
@@ -201,11 +242,20 @@ def make_server(store, port):
                 return self.reply(403)
             if path == "/":
                 return self.reply(200, (HERE / "dashboard.html").read_bytes(), "text/html")
-            if path == "/api/data":
-                span = query.removeprefix("range=")
+            if path in ("/api/data", "/api/apps", "/api/device"):
+                asked = dict(urllib.parse.parse_qsl(query))
+                span = asked.get("range")
                 if span not in ("today", "week", "month"):
                     return self.reply(400)
-                return self.reply(200, json.dumps(store.summary(span, time.time())).encode())
+                if path == "/api/apps":
+                    report = app_report(span)
+                elif path == "/api/device":
+                    report = store.device(asked.get("mac", ""), span, time.time())
+                else:
+                    report, mine = store.summary(span, time.time()), own_ip()
+                    for device in report["devices"]:
+                        device["this"] = bool(mine) and device["online"] and device["ip"] == mine
+                return self.reply(200, json.dumps(report).encode())
             self.reply(404)
 
         def do_POST(self):
@@ -259,7 +309,10 @@ def main():
         fetch = connect()  # fail right away on a wrong password
         store = Store(HERE / "bandw.db")
 
-    server = make_server(store, args.port)
+    if args.demo:
+        server = make_server(store, args.port, demo.app_usage, lambda: demo.THIS_IP)
+    else:
+        server = make_server(store, args.port, own_ip=lambda: local_ip(args.router))
     stop = threading.Event()
     collector = threading.Thread(target=collect, args=(store, connect, disconnect, fetch, stop), daemon=True)
     collector.start()

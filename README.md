@@ -24,12 +24,15 @@ Options: `--router 192.168.0.1`, `--port 9000`.
 - Download and upload per device: today, last 7 days, this calendar month
 - Daily totals for the last 30 days
 - Live speed per device, and which devices are online
+- Click a device for its daily and hourly history
 - Fibre signal and router uptime
+- Which apps on the computer running bandw used the most (Windows only)
 - Your own names for devices
 
 ## Limits
 
 - Wi-Fi devices only. Wired devices aren't counted yet.
+- Apps are listed only for this computer, on its current network. bandw can't see apps on other devices.
 - Totals include traffic between your own devices.
 - Nothing is recorded while bandw isn't running. After a gap, usage from a connection that stayed
   up is counted only if it clearly belongs to today.
@@ -39,6 +42,7 @@ Options: `--router 192.168.0.1`, `--port 9000`.
 ## Privacy and security
 
 - Your password is kept in memory only.
+- App names are read from Windows and are not saved by bandw.
 - The dashboard listens on `127.0.0.1` only.
 - The router's certificate is remembered in `router.pin` on first use, and a different one is refused.
   Routers of the same model may share a certificate, so run bandw only on your home network.
@@ -55,7 +59,8 @@ python -m unittest
 | `bandw.py` | Collector, storage, local web server |
 | `dashboard.html` | The page |
 | `f670l.py` | Router login and reading. Add other routers alongside it |
-| `demo.py` | Fake router and history |
+| `apps.py` | Per-app usage from Windows |
+| `demo.py` | Fake router, history and apps |
 | `probe.py` | Lists what data your router exposes (writes `probe_report.txt`) |
 | `counter_test.py` | Checks the per-device counter against a 10 MB download |
 

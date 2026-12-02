@@ -9,6 +9,7 @@ import ipaddress
 import json
 import pathlib
 import re
+import socket
 import ssl
 import sys
 import urllib.parse
@@ -62,6 +63,16 @@ def make_client(ip):
             return response.read().decode("utf-8", "replace")
 
     return fetch
+
+
+def local_ip(router):
+    """This computer's address on the router's network, or "" if there is no route."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect((router, 443))  # sends nothing; just picks the local address
+        except OSError:
+            return ""
+        return probe.getsockname()[0]
 
 
 def password_hash(password, token):

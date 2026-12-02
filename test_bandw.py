@@ -9,6 +9,7 @@ import unittest
 import urllib.error
 import urllib.request
 
+import apps
 import bandw
 import demo
 from f670l import check_pin, wifi_clients
@@ -56,7 +57,7 @@ class StoreAndServer(unittest.TestCase):
         store.record(wifi_clients(fetch), time.time())
         store.router = bandw.router_info(fetch)
         self.assertIn("rx_power", store.router)
-        server = bandw.make_server(store, 0)
+        server = bandw.make_server(store, 0, demo.app_usage)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{server.server_address[1]}"
 
@@ -70,14 +71,32 @@ class StoreAndServer(unittest.TestCase):
             call("/api/name", body, {"Content-Type": "application/json"})
             aliases = [d["alias"] for d in json.loads(call("/api/data?range=month"))["devices"]]
             self.assertIn("TV", aliases)
+            one = json.loads(call(f"/api/device?mac={demo.mac(0)}&range=week"))
+            week = next(d for d in json.loads(call("/api/data?range=week"))["devices"] if d["mac"] == demo.mac(0))
+            self.assertEqual((len(one["days"]), len(one["hours"])), (30, 24))
+            self.assertEqual(sum(h["down"] for h in one["hours"]), week["down"])
+            self.assertEqual(sum(d["down"] for d in one["days"][-7:]), week["down"])
+            self.assertEqual(json.loads(call("/api/apps?range=week"))["apps"][0]["name"], "browser")
             for path, data, headers in [("/api/data?range=today", None, {"Host": "evil.example"}),
                                         ("/api/name", body, {"Content-Type": "text/plain"}),
-                                        ("/api/data?range=x", None, {}), ("/bandw.db", None, {})]:
+                                        ("/api/data?range=x", None, {}), ("/api/apps?range=x", None, {}), ("/bandw.db", None, {})]:
                 with self.assertRaises(urllib.error.HTTPError):
                     call(path, data, headers)
         finally:
             server.shutdown()
             server.server_close()
+
+
+class Apps(unittest.TestCase):
+    def test_tidy(self):
+        def row(name, ident, down):
+            return {"name": name, "id": ident, "down": down, "up": 0}
+
+        rows = [row("", r"C:\Users\someone\zen.exe", 5), row("Claude_abcdefghij123", "", 3),
+                row("", "claude.exe", 4), row("", "", 1), row("idle", "", 0)]
+        self.assertEqual([(a["name"], a["down"]) for a in apps.tidy(rows)],
+                         [("Claude", 7), ("zen", 5), ("System and unknown", 1)])
+        self.assertEqual(apps.tidy(rows, top=1)[-1], {"name": "2 other apps", "down": 6, "up": 0})
 
 
 class Router(unittest.TestCase):

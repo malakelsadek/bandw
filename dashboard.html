@@ -47,7 +47,7 @@ button[aria-pressed=true] { background:var(--glow); border-color:var(--glow); co
 .key { display:inline-block; width:10px; height:10px; border-radius:2px; margin:0 6px 0 14px; }
 .down { background:var(--down); box-shadow:0 0 8px rgba(15,159,207,.7); }
 .up { background:var(--up); box-shadow:0 0 8px rgba(180,92,240,.7); }
-#chart { display:flex; align-items:flex-end; gap:3px; height:170px; margin-top:12px; border-bottom:1px solid var(--glow);
+#chart, .plot { display:flex; align-items:flex-end; gap:3px; height:170px; margin-top:12px; border-bottom:1px solid var(--glow);
   background:repeating-linear-gradient(to top, transparent 0 41px, var(--line) 41px 42px); }
 .day { flex:1; height:100%; display:flex; flex-direction:column; justify-content:flex-end; gap:2px; }
 .day:hover, .day:focus { background:rgba(56,214,255,.16); }
@@ -98,6 +98,16 @@ footer::after { content:" */" / ""; color:var(--good); }
 button { text-transform:lowercase; }
 button::before { content:"[" / ""; opacity:.6; }
 button::after { content:"]" / ""; opacity:.6; }
+button.open { text-transform:none; padding:0; border:0; background:none; text-align:left; }
+button.open::before, button.open::after { content:none; }
+button.open:hover { color:var(--glow); box-shadow:none; text-decoration:underline; }
+dialog { width:min(760px, 94vw); max-height:90vh; overflow:auto; padding:18px; color:var(--ink); background:#0a1322;
+  border:1px solid var(--glow); border-radius:2px; box-shadow:0 0 40px rgba(56,214,255,.35); }
+dialog::backdrop { background:rgba(2,6,14,.75); }
+dialog h2 { text-transform:none; letter-spacing:.04em; margin:18px 0 6px; }
+.dialoghead { display:flex; justify-content:space-between; gap:12px; align-items:center; }
+.dialoghead h2 { margin:0; font-size:16px; }
+.plot { height:110px; margin-top:6px; }
 /* wide screens: use the whole width, chart and devices side by side */
 @media (min-width:1200px) {
   body { padding:14px 24px; }
@@ -108,20 +118,20 @@ button::after { content:"]" / ""; opacity:.6; }
   #devices tr + tr td:first-child { padding-left:42px; }
   #devices tr + tr td:first-child::before { top:9px; }
   .bar { margin-top:4px; }
-}
-@media (min-width:1200px) and (max-width:1499px) {
-  main { grid-template-columns:minmax(0,3fr) minmax(0,7fr); }
-  th, td { padding-left:4px; padding-right:4px; font-size:12px; }
-  .bar { min-width:100px; }
-  .tiles .tile:not(.big) span::before, .tiles .tile:not(.big) span::after { content:none; }
-  header, .tiles, footer { grid-column:1 / -1; }
+  header, .tiles, .wide, footer { grid-column:1 / -1; }
   .tiles { grid-template-columns:1.6fr 1.6fr 1fr 1fr 1fr; }
   .tiles .tile { grid-column:auto; }
   .tiles .tile.big { grid-row:span 2; display:flex; flex-direction:column; justify-content:center; }
   .tile.big b { font-size:clamp(38px, 3vw, 56px); }
   .history { display:flex; flex-direction:column; }
   #chart { flex:1; height:auto; min-height:220px; align-items:stretch; }
-  .day { height:auto; }
+  #chart .day { height:auto; }
+}
+@media (min-width:1200px) and (max-width:1499px) {
+  main { grid-template-columns:minmax(0,3fr) minmax(0,7fr); }
+  th, td { padding-left:4px; padding-right:4px; font-size:12px; }
+  .bar { min-width:100px; }
+  .tiles .tile:not(.big) span::before, .tiles .tile:not(.big) span::after { content:none; }
 }
 @media (max-width:760px) { .tile { grid-column:span 3; } .tile.big { grid-column:span 6; } }
 @media (max-width:480px) { h1 { font-size:24px; } }
@@ -150,11 +160,30 @@ button::after { content:"]" / ""; opacity:.6; }
   </section>
   <section class="card">
     <h2>wifi.devices.sortBy("usage")</h2>
+    <div class="muted">Click a device name for its history.</div>
     <div class="scroll"><table id="devices"></table></div>
+  </section>
+  <section class="card wide">
+    <h2>this_laptop.apps.sortBy("usage")</h2>
+    <div class="scroll"><table id="apps"></table></div>
+    <div class="muted" id="appnote" role="status">Asking Windows…</div>
   </section>
   <footer class="muted">Wi-Fi devices only. Totals include traffic between your own devices, and nothing is
     recorded while bandw isn't running.</footer>
 </main>
+<dialog id="detail" aria-labelledby="dname">
+  <div class="dialoghead"><h2 id="dname"></h2><form method="dialog"><button>close</button></form></div>
+  <p id="dtotal" role="status"></p>
+  <h2>data_by_day · last 30 days</h2>
+  <div class="plot" id="ddays"></div>
+  <h2 id="hourtitle"></h2>
+  <div class="plot" id="dhours"></div>
+  <div class="axis muted"><span>00:00</span><span>12:00</span><span>23:00</span></div>
+  <div id="dread" class="muted" aria-live="polite">Point at a bar for its numbers.</div>
+  <h2>what_is_using_it</h2>
+  <div class="scroll"><table id="dapps"></table></div>
+  <p id="dnote" class="muted"></p>
+</dialog>
 <script>
 const $ = id => document.getElementById(id);
 let range = "today";
@@ -234,14 +263,10 @@ function drawTiles(data) {
   }));
 }
 
-function drawDays(days) {
-  const most = Math.max(1, ...days.map(d => d.down + d.up));
-  if ($("chart").contains(document.activeElement)) return;  // don't steal keyboard focus
-  $("peak").textContent = ` · tallest day ${size(most > 1 ? most : 0)}`;
-  $("from").textContent = days[0].date;
-  $("to").textContent = days[days.length - 1].date;
-  $("chart").replaceChildren(...days.map(d => {
-    const text = `${d.date}: ${size(d.down)} down, ${size(d.up)} up`;
+function columns(items, readout) {
+  const most = Math.max(1, ...items.map(d => d.down + d.up));
+  return items.map(d => {
+    const text = `${d.date || d.label}: ${size(d.down)} down, ${size(d.up)} up`;
     const column = el("div", null, "day");
     column.tabIndex = 0;
     column.setAttribute("role", "img");
@@ -252,9 +277,67 @@ function drawDays(days) {
       part.style.height = `${96 * d[key] / most}%`;
       column.append(part);
     }
-    column.onmouseenter = column.onfocus = () => $("readout").textContent = text;
+    column.onmouseenter = column.onfocus = () => $(readout).textContent = text;
     return column;
-  }));
+  });
+}
+
+function appRows(list) {
+  const most = Math.max(1, ...list.map(a => a.down + a.up));
+  return [row(["App", "Download", "Upload", "Total"], "th"), ...list.map(a => {
+    const name = el("div");
+    name.append(el("span", a.name, "name"), bar(a, most));
+    return row([name, size(a.down), size(a.up), size(a.down + a.up)]);
+  })];
+}
+
+let opened = 0;
+async function details(device) {
+  const mine = ++opened, asked = range;
+  const period = { today: "today", week: "in the last 7 days", month: "this month" }[asked];
+  $("dname").textContent = device.alias || device.host || device.mac;
+  $("dtotal").textContent = `${size(device.down + device.up)} used ${period}: ` +
+    `${size(device.down)} downloaded, ${size(device.up)} uploaded.`;
+  $("hourtitle").textContent = `data_by_hour · ${period}`;
+  for (const id of ["ddays", "dhours", "dapps"]) $(id).replaceChildren();
+  $("dnote").textContent = "Loading…";
+  $("detail").showModal();
+  const get = async url => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(response.status === 404 ? "restart bandw to load this" : response.status);
+    return response.json();
+  };
+  try {
+    const history = await get(`/api/device?mac=${encodeURIComponent(device.mac)}&range=${asked}`);
+    if (mine !== opened) return;
+    $("ddays").replaceChildren(...columns(history.days, "dread"));
+    $("dhours").replaceChildren(...columns(history.hours, "dread"));
+    if (!device.this) {
+      $("dnote").textContent = "The router only counts how much this device uses, not which apps or sites. " +
+        "To see apps, check on the device itself: on Windows, Settings → Network & internet → " +
+        "Advanced network settings → Data usage; on many Android phones, search Settings for “data usage”. " +
+        "The hours above can hint at what happened, such as overnight backups or evening streaming.";
+      return;
+    }
+    $("dnote").textContent = "This is the computer running bandw. Asking Windows…";
+    const data = await get(`/api/apps?range=${asked}`);
+    if (mine !== opened) return;
+    if (data.error) throw new Error(data.error);
+    $("dapps").replaceChildren(...appRows(data.apps));
+    $("dnote").textContent = "This is the computer running bandw. Apps are as recorded by Windows " +
+      "for the current network, so totals can differ from the router's.";
+  } catch (error) {
+    if (mine === opened) $("dnote").textContent = `Details unavailable: ${error.message}`;
+  }
+}
+
+function drawDays(days) {
+  const most = Math.max(1, ...days.map(d => d.down + d.up));
+  if ($("chart").contains(document.activeElement)) return;  // don't steal keyboard focus
+  $("peak").textContent = ` · tallest day ${size(most > 1 ? most : 0)}`;
+  $("from").textContent = days[0].date;
+  $("to").textContent = days[days.length - 1].date;
+  $("chart").replaceChildren(...columns(days, "readout"));
   $("daytable").replaceChildren(row(["Day", "Download", "Upload"], "th"),
     ...days.slice().reverse().map(d => row([d.date, size(d.down), size(d.up)])));
 }
@@ -269,7 +352,11 @@ function drawDevices(devices) {
       button.onclick = () => { button.blur(); rename(d); };
       const state = el("div", null, "muted");
       state.append(el("span", null, d.online ? "dot on" : "dot"), `${d.online ? "Online" : "Offline"} · ${d.ip}`);
-      name.append(el("span", d.alias || d.host || d.mac, "name"), button, state, bar(d, most));
+      const open = el("button", d.alias || d.host || d.mac, "name open");
+      open.title = "Show details";
+      open.onclick = () => { open.blur(); details(d); };
+      if (d.this) state.append(" · this laptop");
+      name.append(open, button, state, bar(d, most));
       return row([name, size(d.down), size(d.up), size(d.down + d.up),
         d.online ? `${speed(d.down_bps)} / ${speed(d.up_bps)}` : "–",
         d.online ? signal(d.rssi) : "–"]);  // the router's BAND field is channel width, not 2.4/5 GHz
@@ -293,15 +380,39 @@ async function refresh() {
   }
 }
 
+async function refreshApps() {
+  const asked = range;
+  try {
+    const response = await fetch(`/api/apps?range=${asked}`);
+    if (!response.ok) throw new Error(response.status === 404 ? "restart bandw to load this panel" : response.status);
+    const data = await response.json();
+    if (asked !== range) return;  // a slow answer for a range no longer shown
+    if (data.error) throw new Error(data.error);
+    $("apps").replaceChildren(...appRows(data.apps));
+    $("appnote").textContent = data.apps.length
+      ? "Only this laptop, on the network it is connected to now, as recorded by Windows."
+      : "Windows has no app usage for this period.";
+  } catch (error) {
+    if (asked !== range) return;
+    $("apps").replaceChildren();
+    $("appnote").textContent = `App usage unavailable: ${error.message}`;
+  }
+}
+
 for (const button of $("ranges").children) {
   button.onclick = () => {
     range = button.dataset.range;
     for (const other of $("ranges").children) other.setAttribute("aria-pressed", other === button);
+    $("apps").replaceChildren();
+    $("appnote").textContent = "Asking Windows…";
     refresh();
+    refreshApps();
   };
 }
 refresh();
+refreshApps();
 setInterval(refresh, 5000);
+setInterval(refreshApps, 60000);
 </script>
 </body>
 </html>
