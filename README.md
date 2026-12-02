@@ -98,6 +98,22 @@ tests/            unit tests
 docs/images/      screenshots
 ```
 
+## Future additions
+
+Ideas, not promises. Help with any of them is welcome.
+
+- [ ] Data budget with alerts when you're close to your limit
+- [ ] Notification when a new device joins
+- [ ] Scheduled pausing, such as at bedtime, and automatic pause at a per-device limit
+- [ ] Speed test button, with a warning about the data it uses
+- [ ] Start automatically with Windows, with the router password stored encrypted
+- [ ] Usage history for wired ports
+- [ ] Export history to CSV
+- [ ] Website names from a DNS logger such as Pi-hole or AdGuard Home
+- [ ] Per-app usage on macOS and Linux
+- [ ] Support for more routers
+- [ ] Run on an always-on device such as a Raspberry Pi
+
 ## Contributing
 
 Support for more routers is very welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
