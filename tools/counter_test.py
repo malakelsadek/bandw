@@ -1,14 +1,14 @@
 """Does the router's per-device Wi-Fi counter follow real traffic? Downloads 10 MB and watches.
 
 Run on the machine being measured, connected to the router by Wi-Fi.
-Usage: python counter_test.py [router_ip]      Self-test: python counter_test.py --selftest
+Usage: python -m tools.counter_test [router_ip]      Self-test: python -m tools.counter_test --selftest
 """
 import getpass
 import sys
 import time
 import urllib.request
 
-from f670l import local_ip, login, logout, make_client, wifi_clients
+from bandw.f670l import local_ip, login, logout, make_client, wifi_clients
 
 SIZE = 10_000_000
 URL = f"https://speed.cloudflare.com/__down?bytes={SIZE}"

@@ -1,14 +1,14 @@
 """Read-only probe: lists which data a ZTE F670L exposes on its admin pages.
 
 Only POSTs are login and logout; everything else is a GET. Standard library only.
-Usage: python probe.py [router_ip]      Self-test: python probe.py --selftest
+Usage: python -m tools.probe [router_ip]      Self-test: python -m tools.probe --selftest
 """
 import getpass
 import re
 import sys
 import xml.etree.ElementTree as ET
 
-from f670l import login, logout, make_client
+from bandw.f670l import login, logout, make_client
 
 SKIP = re.compile(r"reboot|restart|restore|reset|upgrade|logout|backup|download|diag", re.I)
 COUNTER = re.compile(r"byte|octet|packet|pkt|rate|speed|power|temp|volt|current|time", re.I)

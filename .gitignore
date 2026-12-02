@@ -4,3 +4,5 @@ probe_report.txt
 *.db
 *.db-*
 router.pin
+mac_report.txt
+*.pem

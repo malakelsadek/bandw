@@ -1,69 +1,107 @@
-# bandw
+<h1><img src="bandw/web/icon.svg" width="44" alt=""> bandw</h1>
 
-A local dashboard showing which Wi-Fi devices use your internet data. Built for the ZTE F670L
-router. Needs Python 3.12 and no extra packages.
+[![License: MIT](https://img.shields.io/badge/license-MIT-38d6ff)](LICENSE)
 
-## Run
+**See what uses your home internet.** bandw is a local dashboard that reads your router and shows how much
+data each Wi-Fi device uses, live and over time. It currently supports the **ZTE F670L**.
+
+Python 3.12, no extra packages, nothing sent to any cloud account.
+
+![The bandw dashboard with made-up demo data](docs/images/dashboard.png)
+
+Click a device to see when it uses data:
+
+![Details for one device, with made-up demo data](docs/images/device-details.png)
+
+*Both pictures come from demo mode. Every device, app and number in them is made up.*
+
+## Try it without a router
+
+```powershell
+git clone https://github.com/malakelsadek/bandw.git
+cd bandw
+python bandw.py --demo
+```
+
+Then open http://127.0.0.1:8765.
+
+## Run it on your network
 
 ```powershell
 python bandw.py
 ```
 
-Enter your router login, then open http://127.0.0.1:8765. Stop with Ctrl+C, which also logs out.
+Enter your router login when asked. Stop with Ctrl+C, which also logs out.
 
-No router? Try it with fake data:
-
-```powershell
-python bandw.py --demo
-```
-
-Options: `--router 192.168.0.1`, `--port 9000`.
+| Option | Meaning |
+|---|---|
+| `--router 192.168.0.1` | Router address (default `192.168.1.1`) |
+| `--port 9000` | Dashboard port (default `8765`) |
+| `--no-ping` | Don't measure latency to `1.1.1.1` |
+| `--demo` | Made-up data |
 
 ## What it shows
 
-- Download and upload per device: today, last 7 days, this calendar month
-- Daily totals for the last 30 days
-- Live speed per device, and which devices are online
-- Click a device for its daily and hourly history
-- Fibre signal and router uptime
-- Which apps on the computer running bandw used the most (Windows only)
-- Your own names for devices
+- **Data used:** today, 7 days, this month, everything recorded, daily average, month forecast, busiest day
+- **Devices:** download, upload, share of the total, live speed, signal, address, and your own names
+- **Per device:** last 30 days, hour by hour, Wi-Fi link speed, time connected
+- **Network:** daily and hourly traffic charts
+- **Router:** internet link, uptime, fibre signal, temperature, CPU, memory, wired ports, Wi-Fi totals
+- **Latency** to the internet
+- **Pause** a device's internet and unpause it again
+- **Apps** on the computer running bandw (Windows only)
 
 ## Limits
 
-- Wi-Fi devices only. Wired devices aren't counted yet.
-- Apps are listed only for this computer, on its current network. bandw can't see apps on other devices.
+- Usage history covers Wi-Fi devices. Wired ports show only the router's totals since it restarted.
 - Totals include traffic between your own devices.
 - Nothing is recorded while bandw isn't running. After a gap, usage from a connection that stayed
   up is counted only if it clearly belongs to today.
+- The router counts bytes per device, not apps or websites. App names are available only for the
+  computer running bandw, on the network it's connected to.
 - Logging in to the router's admin page may interrupt bandw (or the other way round). It retries
   after a minute or more.
 
+## Pausing a device
+
+**pause** adds a MAC filter rule on your router that drops the device's internet traffic; the device stays
+on Wi-Fi. **unpause** removes that rule. bandw only adds rules named `bandw-…`, won't pause the computer it
+runs on, and refuses if your router's filter is in Permit mode or holds switched-off rules of your own.
+
+This feature is new: try it on a spare device first. You can always delete the rule in the router's admin
+page. A device that changes its (randomised) Wi-Fi address gets around it. Only use it on your own network.
+
 ## Privacy and security
 
-- Your password is kept in memory only.
-- App names are read from Windows and are not saved by bandw.
+- Your router password is kept in memory only.
 - The dashboard listens on `127.0.0.1` only.
-- The router's certificate is remembered in `router.pin` on first use, and a different one is refused.
-  Routers of the same model may share a certificate, so run bandw only on your home network.
-- Usage history is stored in `bandw.db`. It and `router.pin` are ignored by Git.
+- Once a minute bandw opens a connection to `1.1.1.1` to measure latency, sending no data of yours.
+  Turn it off with `--no-ping`.
+- App names are read from Windows and are not saved.
+- Usage history is stored in `bandw.db`. The router's certificate is remembered in `router.pin`, and a
+  different one is refused. Git ignores both. Routers of the same model may share a certificate,
+  so run bandw only on your home network.
 
-## Development
+## Project layout
 
-```powershell
-python -m unittest
+```
+bandw.py          start here
+bandw/
+  server.py       collector and local web server
+  store.py        usage history (SQLite)
+  f670l.py        router login and reading
+  apps.py         per-app usage from Windows
+  demo.py         made-up router, history and apps
+  web/            dashboard page and icon
+tools/            probe a router, check its counters
+tests/            unit tests
+docs/images/      screenshots
 ```
 
-| File | Purpose |
-|---|---|
-| `bandw.py` | Collector, storage, local web server |
-| `dashboard.html` | The page |
-| `f670l.py` | Router login and reading. Add other routers alongside it |
-| `apps.py` | Per-app usage from Windows |
-| `demo.py` | Fake router, history and apps |
-| `probe.py` | Lists what data your router exposes (writes `probe_report.txt`) |
-| `counter_test.py` | Checks the per-device counter against a 10 MB download |
+## Contributing
 
-## Ideas
+Support for more routers is very welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Data budget alerts, new device warnings, speed test button, wired port totals.
+## License
+
+[MIT](LICENSE). bandw is not affiliated with ZTE.
