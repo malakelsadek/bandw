@@ -1,0 +1,6 @@
+__pycache__/
+.env
+probe_report.txt
+*.db
+*.db-*
+router.pin

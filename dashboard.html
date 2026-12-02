@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bandw</title>
+<style>
+:root { color-scheme: light dark; --page:#f9f9f7; --card:#fcfcfb; --ink:#0b0b0b; --muted:#52514e;
+  --line:#e4e3de; --down:#2a78d6; --up:#1baf7a; }
+@media (prefers-color-scheme: dark) { :root { --page:#0d0d0d; --card:#1a1a19; --ink:#fff; --muted:#c3c2b7;
+  --line:#33332f; --down:#3987e5; --up:#199e70; } }
+* { box-sizing: border-box; }
+body { margin:0; padding:24px 16px; background:var(--page); color:var(--ink); font:14px system-ui, sans-serif; }
+main { max-width:960px; margin:auto; display:grid; gap:16px; grid-template-columns:minmax(0,1fr); }
+header { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center; }
+h1 { margin:0; font-size:22px; } h2 { margin:0 0 12px; font-size:15px; }
+button { font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:5px 12px; cursor:pointer; }
+button[aria-pressed=true] { background:var(--ink); color:var(--page); }
+#status { color:var(--muted); }
+.tiles { display:grid; gap:12px; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; min-width:0; }
+.tile b { display:block; font-size:24px; font-weight:600; margin-top:4px; }
+.muted, th { color:var(--muted); }
+.key { display:inline-block; width:10px; height:10px; border-radius:3px; margin:0 5px 0 12px; }
+.down { background:var(--down); } .up { background:var(--up); }
+#chart { display:flex; align-items:flex-end; gap:2px; height:150px; margin-top:10px; border-bottom:1px solid var(--line); }
+.day { flex:1; height:100%; display:flex; flex-direction:column; justify-content:flex-end; gap:2px; }
+.day:hover, .day:focus { background:var(--line); }
+.day i:first-child { border-radius:4px 4px 0 0; }
+.axis { display:flex; justify-content:space-between; margin-top:4px; }
+.scroll { overflow-x:auto; }
+table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+th, td { text-align:right; padding:8px 6px; border-top:1px solid var(--line); white-space:nowrap; }
+th:first-child, td:first-child { text-align:left; }
+th { font-weight:500; border-top:0; }
+.bar { display:flex; gap:2px; height:6px; margin-top:5px; min-width:120px; }
+.bar i { border-radius:0 3px 3px 0; }
+td button { padding:1px 7px; margin-left:8px; font-size:12px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>bandw</h1><div id="status" role="status">Loading…</div></div>
+    <div id="ranges" role="group" aria-label="Time range">
+      <button data-range="today" aria-pressed="true">Today</button>
+      <button data-range="week" aria-pressed="false">7 days</button>
+      <button data-range="month" aria-pressed="false">This month</button>
+    </div>
+  </header>
+  <section class="tiles" id="tiles" aria-label="Summary"></section>
+  <section class="card">
+    <h2>Last 30 days</h2>
+    <div><span class="key down" style="margin-left:0"></span>Download<span class="key up"></span>Upload
+      <span class="muted" id="peak"></span></div>
+    <div id="chart"></div>
+    <div class="axis muted"><span id="from"></span><span id="to"></span></div>
+    <div id="readout" class="muted" aria-live="polite">Point at a day for its numbers.</div>
+    <details><summary>Show as table</summary><div class="scroll"><table id="daytable"></table></div></details>
+  </section>
+  <section class="card">
+    <h2>Wi-Fi devices, heaviest first</h2>
+    <div class="scroll"><table id="devices"></table></div>
+  </section>
+  <p class="muted">Wi-Fi devices only. Totals include traffic between your own devices, and nothing is
+    recorded while bandw isn't running.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let range = "today";
+
+function size(bytes) {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (bytes >= 1000 && i < units.length - 1) { bytes /= 1000; i++; }
+  return `${bytes.toFixed(i > 1 ? 1 : 0)} ${units[i]}`;
+}
+const speed = bits => `${(bits / 1e6).toFixed(bits >= 1e7 ? 0 : 2)} Mbps`;
+const duration = s => s == null ? "–" : s < 86400
+  ? `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`
+  : `${Math.floor(s / 86400)} d ${Math.floor(s % 86400 / 3600)} h`;
+
+// Text only goes in through textContent: device names come from whoever joins the network.
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+function row(cells, tag = "td") {
+  const tr = el("tr");
+  for (const cell of cells) {
+    const td = el(tag);
+    td.append(cell);
+    tr.append(td);
+  }
+  return tr;
+}
+function bar(device, most) {
+  const wrap = el("div", null, "bar");
+  for (const key of ["down", "up"]) {
+    const part = el("i", null, key);
+    part.style.width = `${100 * device[key] / most}%`;
+    wrap.append(part);
+  }
+  return wrap;
+}
+
+async function rename(device) {
+  const alias = prompt(`Name for ${device.host || device.mac}`, device.alias);
+  if (alias === null) return;
+  await fetch("/api/name", { method: "POST", headers: { "Content-Type": "application/json" },
+                             body: JSON.stringify({ mac: device.mac, alias }) });
+  refresh();
+}
+
+function drawTiles(data) {
+  const sum = key => data.devices.reduce((total, d) => total + d[key], 0);
+  const r = data.router;
+  const tiles = [
+    ["Downloaded", size(sum("down"))], ["Uploaded", size(sum("up"))],
+    ["Download now", speed(sum("down_bps"))], ["Upload now", speed(sum("up_bps"))],
+    ["Devices online", data.devices.filter(d => d.online).length],
+    ["Fibre signal", r.rx_power == null ? "–" : `${Number(r.rx_power).toFixed(1)} dBm`],
+    ["Router uptime", duration(r.uptime)],
+  ];
+  $("tiles").replaceChildren(...tiles.map(([label, value]) => {
+    const card = el("div", null, "card tile");
+    card.append(el("span", label, "muted"), el("b", value));
+    return card;
+  }));
+}
+
+function drawDays(days) {
+  const most = Math.max(1, ...days.map(d => d.down + d.up));
+  if ($("chart").contains(document.activeElement)) return;  // don't steal keyboard focus
+  $("peak").textContent = ` · tallest day ${size(most > 1 ? most : 0)}`;
+  $("from").textContent = days[0].date;
+  $("to").textContent = days[days.length - 1].date;
+  $("chart").replaceChildren(...days.map(d => {
+    const text = `${d.date}: ${size(d.down)} down, ${size(d.up)} up`;
+    const column = el("div", null, "day");
+    column.tabIndex = 0;
+    column.setAttribute("role", "img");
+    column.setAttribute("aria-label", text);
+    column.title = text;
+    for (const key of ["up", "down"]) {
+      const part = el("i", null, key);
+      part.style.height = `${96 * d[key] / most}%`;
+      column.append(part);
+    }
+    column.onmouseenter = column.onfocus = () => $("readout").textContent = text;
+    return column;
+  }));
+  $("daytable").replaceChildren(row(["Day", "Download", "Upload"], "th"),
+    ...days.slice().reverse().map(d => row([d.date, size(d.down), size(d.up)])));
+}
+
+function drawDevices(devices) {
+  if ($("devices").contains(document.activeElement)) return;
+  const most = Math.max(1, ...devices.map(d => d.down + d.up));
+  $("devices").replaceChildren(row(["Device", "Download", "Upload", "Total", "Speed now ↓ / ↑", "Signal"], "th"),
+    ...devices.map(d => {
+      const name = el("div");
+      const button = el("button", "Rename");
+      button.onclick = () => { button.blur(); rename(d); };
+      name.append(el("span", d.alias || d.host || d.mac), button,
+                  el("div", `${d.online ? "● Online" : "○ Offline"} · ${d.ip}`, "muted"), bar(d, most));
+      return row([name, size(d.down), size(d.up), size(d.down + d.up),
+        d.online ? `${speed(d.down_bps)} / ${speed(d.up_bps)}` : "–",
+        d.online ? `${d.rssi} dBm` : "–"]);  // the router's BAND field is channel width, not 2.4/5 GHz
+    }));
+}
+
+async function refresh() {
+  try {
+    const response = await fetch(`/api/data?range=${range}`);
+    if (!response.ok) throw new Error(response.status);
+    const data = await response.json();
+    $("status").textContent = data.status === "ok"
+      ? `Updated ${new Date(data.last_poll * 1000).toLocaleTimeString()}` : data.status;
+    drawTiles(data);
+    drawDays(data.days);
+    drawDevices(data.devices);
+  } catch {
+    $("status").textContent = "bandw isn't responding. Is it still running?";
+  }
+}
+
+for (const button of $("ranges").children) {
+  button.onclick = () => {
+    range = button.dataset.range;
+    for (const other of $("ranges").children) other.setAttribute("aria-pressed", other === button);
+    refresh();
+  };
+}
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
